@@ -1,8 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const PC = ['localhost', '127.0.0.1'].includes(location.hostname);
 const HOUR = 3600e3;
-const TITLES = { tasks: '課題', news: '更新', grades: '評価', times: '確認する時刻', sent: '提出したもの', item: '課題の内容', hidden: '消した課題', setup: 'スマホの登録' };
-const SUB = ['times', 'sent', 'item', 'hidden', 'setup'];
+const TITLES = { tasks: '課題', news: '更新', grades: '評価', times: '確認する時刻', sent: '提出したもの', item: '課題の内容', pages: 'ファイル', hidden: '消した課題', setup: 'スマホの登録' };
+const SUB = ['times', 'sent', 'item', 'pages', 'hidden', 'setup'];
 const MAX_TIMES = 10;
 const WEEK = '日月火水木金土';
 
@@ -225,21 +225,70 @@ function saveAs(url, name) {
 const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 // PCが暗号化して置いたファイルを受け取り、通知で届いた鍵で開く
-async function receiveFile(key) {
-  const got = await Store.get('file:' + key);
-  if (got.blob) return got;
+async function receivePart(got, { sha, iv }, label) {
   const remote = await Store.get('remote');
-  const res = await fetch(`https://api.github.com/repos/${remote.repo}/git/blobs/${got.sha}`, {
+  const res = await fetch(`https://api.github.com/repos/${remote.repo}/git/blobs/${sha}`, {
     headers: { Authorization: `Bearer ${remote.token}`, Accept: 'application/vnd.github.raw+json' },
   });
   if (!res.ok) throw new Error(String(res.status));
   const secret = await crypto.subtle.importKey('raw', bytes(got.k), 'AES-GCM', false, ['decrypt']);
-  const plain = await crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: bytes(got.iv), additionalData: new TextEncoder().encode(key) }, secret, await res.arrayBuffer());
+  return crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: bytes(iv), additionalData: new TextEncoder().encode(label) }, secret, await res.arrayBuffer());
+}
+
+async function receiveFile(key) {
+  const got = await Store.get('file:' + key);
+  if (got.blob) return got;
+  const plain = await receivePart(got, got, key);
   const type = /\.pdf$/i.test(got.name) ? 'application/pdf' : 'application/octet-stream';
-  const full = { ...got, blob: new Blob([plain], { type }) };
-  await Store.set('file:' + key, full);
-  return full;
+  return Store.change('file:' + key, (now) => ({ ...now, blob: new Blob([plain], { type }) }));
+}
+
+// 線の多い手書きのPDFはスマホで白紙になることがあるので、PCで画像にしたものを見る
+async function receivePages(key) {
+  const got = await Store.get('file:' + key);
+  if (got.pages) return got;
+  const { pages, more } = JSON.parse(new TextDecoder().decode(await receivePart(got, got.view, key + ':view')));
+  const blobs = pages.map((p) => new Blob([bytes(p)], { type: 'image/png' }));
+  return Store.change('file:' + key, (now) => ({ ...now, pages: blobs, more }));
+}
+
+async function expired(key, err) {
+  if (err.message === '404') { // 置いてから時間がたって消えた
+    await Store.set('file:' + key, { error: '受け取り期限が切れました。もう一度取り寄せてください。' });
+    return '受け取り期限が切れました。前の画面で、もう一度取り寄せてください。';
+  }
+  return '受け取れませんでした。通信を確認して、もう一度押してください。';
+}
+
+let pageUrls = [];
+let pagesKey = '';
+function clearPages() {
+  pageUrls.forEach((u) => URL.revokeObjectURL(u));
+  pageUrls = [];
+  pagesKey = '';
+  $('pages').replaceChildren();
+}
+
+async function renderPages(key) {
+  clearPages();
+  pagesKey = key;
+  const root = $('pages');
+  root.append(el('p', 'lead', '開いています…'));
+  try {
+    const { pages, more, name } = await receivePages(key);
+    if (pagesKey !== key) return;
+    root.replaceChildren(el('p', 'lead', `${name}（${pages.length}ページ${more ? '目まで。続きは保存して見てください' : ''}）`), ...pages.map((b, i) => {
+      const img = el('img');
+      img.alt = `${i + 1}ページ目`;
+      img.src = URL.createObjectURL(b);
+      pageUrls.push(img.src);
+      return img;
+    }));
+  } catch (err) {
+    const text = await expired(key, err);
+    if (pagesKey === key) root.replaceChildren(el('p', 'lead', text));
+  }
 }
 
 const waitingPc = new Set();
@@ -285,6 +334,7 @@ async function fileRow(id, f, sync, onFolder) {
   }
   const got = await Store.get('file:' + key);
   if (got?.sha || got?.blob) {
+    if (got.view || got.pages) button('見る', () => show('pages-' + key.replace(':', '-')));
     button('保存する', async (e) => {
       const b = e.currentTarget;
       b.disabled = true;
@@ -294,13 +344,13 @@ async function fileRow(id, f, sync, onFolder) {
         saveAs(url, name);
         setTimeout(() => URL.revokeObjectURL(url), 60e3);
       } catch (err) {
-        if (err.message === '404') { // 置いてから時間がたって消えた
-          await Store.set('file:' + key, { error: '受け取り期限が切れました。もう一度取り寄せてください。' });
-          renderItem();
-        } else toast('受け取れませんでした。通信を確認して、もう一度押してください。');
+        toast(await expired(key, err));
+        renderItem();
       }
       b.disabled = false;
-    });
+    }, !!(got.view || got.pages));
+    // 前のバージョンで受け取ったPDFには画像がない
+    if (!('view' in got) && /\.pdf$/i.test(got.name)) button('アプリで見られるように取り寄せ直す', () => askFile(key), true);
     return box;
   }
   const asked = !got && Date.now() - (sync?.files?.[key] || 0) < 12 * 60e3;
@@ -482,8 +532,10 @@ async function renderNews() {
 
 function show(target) {
   const id = target.match(/^item-([A-Z]{3}\d+)$/)?.[1];
-  let view = id ? 'item' : target;
-  if (!TITLES[view] || (view === 'item' && !id)) view = target = 'tasks';
+  const file = target.match(/^pages-(REP\d+)-(FIL\d+)$/);
+  let view = id ? 'item' : file ? 'pages' : target;
+  if (!TITLES[view] || (view === 'item' && !id) || (view === 'pages' && !file)) view = target = 'tasks';
+  if (file) renderPages(`${file[1]}:${file[2]}`); else clearPages();
   if (id) {
     if (id !== itemId) $('item').replaceChildren();
     itemId = id;

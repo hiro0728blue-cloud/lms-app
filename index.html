@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' blob:; object-src 'none'; base-uri 'none'">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f2f5f6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101618" media="(prefers-color-scheme: dark)">
@@ -46,6 +46,7 @@
   </section>
   <section id="view-sent" hidden><div id="sent-list"></div></section>
   <section id="view-item" hidden><div id="item"></div></section>
+  <section id="view-pages" hidden><div id="pages"></div></section>
   <section id="view-hidden" hidden><div id="hidden-list"></div></section>
   <section id="view-setup" hidden>
     <ol class="steps">
@@ -69,7 +70,7 @@
         </div>
       </li>
     </ol>
-    <p class="version">バージョン 5</p>
+    <p class="version">バージョン 6</p>
   </section>
 </main>
 
