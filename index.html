@@ -21,7 +21,7 @@
   </div>
   <button id="more" class="icon" type="button" aria-label="メニュー" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
   <div id="menu" hidden>
-    <a href="https://lms.ynu.ac.jp/" target="_blank" rel="noopener">LMSを開く</a>
+    <a id="open-lms" href="https://lms.ynu.ac.jp/" target="_blank" rel="noopener">LMSを開く</a>
     <button type="button" id="check-now">今すぐ確認する</button>
     <button type="button" data-open="times">確認する時刻</button>
     <button type="button" data-open="hidden">消した課題</button>
@@ -35,6 +35,7 @@
     <div id="tasks"></div>
   </section>
   <section id="view-news" hidden><div id="news"></div></section>
+  <section id="view-grades" hidden><div id="grades"></div></section>
   <section id="view-times" hidden>
     <p class="lead">この時刻にPCがLMSを確認し、更新があれば通知します。10回まで設定できます。</p>
     <ul id="time-list" class="list times"></ul>
@@ -65,13 +66,14 @@
         </div>
       </li>
     </ol>
-    <p class="version">バージョン 3</p>
+    <p class="version">バージョン 4</p>
   </section>
 </main>
 
 <nav aria-label="画面の切り替え">
   <button type="button" data-view="tasks" aria-current="page">課題</button>
   <button type="button" data-view="news">更新</button>
+  <button type="button" data-view="grades">評価</button>
 </nav>
 <div id="toast" role="status" hidden><span></span><button type="button"></button></div>
 

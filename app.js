@@ -1,7 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const PC = ['localhost', '127.0.0.1'].includes(location.hostname);
 const HOUR = 3600e3;
-const TITLES = { tasks: '課題', news: '更新', times: '確認する時刻', hidden: '消した課題', setup: 'スマホの登録' };
+const TITLES = { tasks: '課題', news: '更新', grades: '評価', times: '確認する時刻', hidden: '消した課題', setup: 'スマホの登録' };
 const SUB = ['times', 'hidden', 'setup'];
 const MAX_TIMES = 10;
 const WEEK = '日月火水木金土';
@@ -124,8 +124,8 @@ async function renderTasks() {
     root.append(box);
     return;
   }
-  const at = new Date(latest.at);
-  $('received').textContent = `${at.getMonth() + 1}/${at.getDate()} ${hm(at)} に確認`;
+  const at = new Date(Math.max(new Date(latest.at), sync?.last || 0));
+  $('received').textContent = `${at.getMonth() + 1}/${at.getDate()} ${hm(at)} に確認${Date.now() < checkingUntil ? '・いま確認しています…' : ''}`;
   if (now - at > 36 * HOUR) {
     $('notice').textContent = '1日以上データが届いていません。PCの電源とネット接続を確認してください。';
     $('notice').hidden = false;
@@ -176,6 +176,67 @@ async function renderHidden() {
     ul.append(li);
   }
   root.append(ul);
+}
+
+function gradeRow(g) {
+  const li = el('li', 'grade');
+  const day = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}`; };
+  const waiting = !g.score && !g.pass && g.publish;
+  const head = el('div', 'grade-head');
+  head.append(el('span', 'title', g.title), el('b', waiting ? 'wait' : '', waiting ? '結果待ち' : g.score || g.pass || '評価済'));
+  const publish = waiting && new Date(g.publish);
+  li.append(el('div', 'meta', [g.lesson, g.kind].filter(Boolean).join('・')), head, el('div', 'meta', [
+    publish && (publish > new Date() ? `${dueText(publish)} に公開` : '次の確認で結果を読みます'),
+    g.rate && `得点率 ${g.rate}%`, g.score && g.pass, !waiting && g.at && `${day(g.at)} ${g.id.startsWith('REP') ? '評価' : '実施'}`,
+  ].filter(Boolean).join('・')));
+  if (g.comment) li.append(el('blockquote', '', g.comment));
+  if (g.wrong?.length) li.append(el('div', 'miss', `正解でない問題：${g.wrong.map((w) => `${w.no}(${w.got || '-'}/${w.max}点)`).join('、')}`));
+  (g.files || []).forEach((f, index) => {
+    li.append(el('div', 'file', `添削ファイル：${f.name}${f.folder && !PC ? `（PCの「${f.folder}」に保存）` : ''}`));
+    if (!PC || !f.folder) return;
+    const open = el('button', '', 'フォルダを開く');
+    open.type = 'button';
+    open.addEventListener('click', async () => {
+      const { error } = await post('api/open', { at: g.id, index });
+      if (error) toast(error);
+    });
+    li.append(open);
+  });
+  return li;
+}
+
+async function renderGrades() {
+  const grades = (await Store.get('grades')) || [];
+  const root = $('grades');
+  root.replaceChildren();
+  if (!grades.length) {
+    const box = el('div', 'empty');
+    box.append(el('b', '', 'まだ評価はありません'), 'レポートの評価やテストの点数が出ると、ここに並びます。');
+    root.append(box);
+    return;
+  }
+  const add = (name, list, newest) => {
+    if (!list.length) return;
+    const g = el('div', 'group');
+    const h = el('h2', '', name);
+    h.append(el('span', '', `${list.length}件`));
+    const ul = el('ul', 'list');
+    ul.append(...list.map((x) => {
+      const row = gradeRow(x);
+      if (newest) row.firstChild.textContent = [x.course, x.lesson].filter(Boolean).join(' ');
+      return row;
+    }));
+    g.append(h, ul);
+    root.append(g);
+  };
+  const week = Date.now() - 7 * 24 * HOUR;
+  const known = (g) => g.score || g.pass || g.comment || g.files?.length || !g.publish;
+  // テストの日付は受けた日なので、結果が公開された日で数える
+  const recent = grades.filter((g) => known(g) && Math.max(new Date(g.at || 0), new Date(g.publish || 0)) > week);
+  add('この1週間', recent, true);
+  const courses = new Map();
+  for (const g of grades) if (!recent.includes(g)) courses.set(g.course, [...(courses.get(g.course) || []), g]);
+  for (const [name, list] of courses) add(name, list);
 }
 
 async function renderNews() {
@@ -319,7 +380,7 @@ async function timeState(error) {
   const same = canonical(sync.times.value) === canonical(sync.applied.value);
   if (error) $('time-state').textContent = error;
   else if (same) $('time-state').textContent = `PCに反映済みです(${list})。`;
-  else $('time-state').textContent = 'PCに反映されるのを待っています。PCが起動していれば、10分ほどで反映されます。';
+  else $('time-state').textContent = 'PCに反映されるのを待っています。PCが起動していれば、2〜3分で反映されます。';
 }
 
 async function openTimes() {
@@ -355,14 +416,8 @@ $('time-save').addEventListener('click', async () => {
 
 $('check-now').addEventListener('click', async () => {
   closeMenu();
-  if (PC) {
-    const { error } = await post('api/check', {});
-    toast(error || '確認を始めました。30秒ほどかかります。');
-    return;
-  }
-  if (!await Store.get('remote')) { show('times'); return; }
-  await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), request: Date.now() }));
-  toast(await syncNow() || 'PCに頼みました。PCが起動していれば、10分ほどで始まります。');
+  if (!PC && !await Store.get('remote')) { show('times'); return; }
+  toast(await askCheck(true) || (PC ? '確認を始めました。1分ほどかかります。' : 'PCに頼みました。PCが起動していれば、3分ほどで終わります。'));
 });
 $('more').addEventListener('click', () => {
   $('menu').hidden = !$('menu').hidden;
@@ -425,7 +480,7 @@ addEventListener('appinstalled', () => { $('install').hidden = true; });
 if (matchMedia('(display-mode: standalone)').matches) $('install-text').textContent = '追加済みです。';
 
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
-const render = () => Promise.all([renderTasks(), renderNews(), renderHidden()]);
+const render = () => Promise.all([renderTasks(), renderNews(), renderGrades(), renderHidden()]);
 
 async function loadPc() {
   const res = await fetch('api/data').catch(() => null);
@@ -435,7 +490,7 @@ async function loadPc() {
     return;
   }
   const data = await res.json();
-  await Promise.all([Store.set('latest', data.latest), Store.set('news', data.news),
+  await Promise.all([Store.set('latest', data.latest), Store.set('news', data.news), Store.set('grades', data.grades),
     Store.change('sync', (mine) => Store.merge(mine, data.sync))]);
   await render();
 }
@@ -449,7 +504,51 @@ async function refresh() {
     if (!$('view-times').hidden) await timeState(error);
   }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+
+// LMSからは「提出した」という知らせが来ない。アプリを開いたときと、LMSの画面から戻ったときに確認を頼む
+const CHECK_GAP = 5 * 60e3;
+let checkingUntil = 0;
+let wentToLms = false;
+
+async function askCheck(force) {
+  if (!PC && !await Store.get('remote')) return '';
+  const [sync, latest] = await Promise.all([Store.get('sync'), Store.get('latest')]);
+  const last = Math.max(sync?.last || 0, sync?.request || 0, latest ? +new Date(latest.at) : 0);
+  // 評価がまだ1件も届いていなければ、全部送ってもらう(届かなければ翌日もう一度頼む)
+  const want = !PC && !(await Store.get('grades')) && Date.now() - (sync?.want || 0) > 24 * HOUR;
+  if (!force && !want && Date.now() - last < CHECK_GAP) return '';
+  if (want) await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), want: Date.now() }));
+  const error = PC ? (await post('api/check', {})).error
+    : (await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), request: Date.now() })), await syncNow());
+  if (error) return error;
+  checkingUntil = Date.now() + (PC ? 90e3 : 5 * 60e3);
+  watchCheck((await Store.get('sync'))?.last || 0);
+  return '';
+}
+
+// 終わるまで、こまめに様子を見る
+let watching;
+function watchCheck(before) {
+  clearInterval(watching);
+  renderTasks();
+  watching = setInterval(async () => {
+    if (document.hidden) return;
+    if (PC) await loadPc(); else await syncNow();
+    const done = ((await Store.get('sync'))?.last || 0) > before;
+    if (done) checkingUntil = 0;
+    if (done || Date.now() > checkingUntil) clearInterval(watching);
+    await render();
+  }, PC ? 5e3 : 20e3);
+}
+
+$('open-lms').addEventListener('click', () => { wentToLms = true; closeMenu(); });
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) return;
+  await refresh();
+  const force = wentToLms;
+  wentToLms = false;
+  askCheck(force);
+});
 setInterval(() => (PC ? loadPc() : renderTasks()), PC ? 30e3 : 60e3);
 
 (async () => {
@@ -463,6 +562,7 @@ setInterval(() => (PC ? loadPc() : renderTasks()), PC ? 30e3 : 60e3);
   $('menu-setup').hidden = PC;
   show(location.hash.slice(1));
   await refresh();
+  askCheck(false);
   if (PC) { // 画面はいつもこのPCから直接読むので、保存版は使わない
     for (const reg of await navigator.serviceWorker?.getRegistrations() || []) reg.unregister();
     return;

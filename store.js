@@ -41,7 +41,7 @@ const Store = (() => {
       const [x, y] = [a?.[k] || DEFAULT_TIMES, b?.[k] || DEFAULT_TIMES];
       out[k] = y.at > x.at ? y : x;
     }
-    for (const k of ['request', 'checked']) out[k] = Math.max(a?.[k] || 0, b?.[k] || 0);
+    for (const k of ['request', 'checked', 'last', 'want']) out[k] = Math.max(a?.[k] || 0, b?.[k] || 0);
     for (const [id, m] of Object.entries(b?.marks || {})) {
       if (!out.marks[id] || m.at > out.marks[id].at) out.marks[id] = m;
     }
@@ -57,6 +57,13 @@ const Store = (() => {
 
   async function save(msg) {
     if (msg.remote) await set('remote', msg.remote);
+    if (msg.grades) {
+      await change('grades', (old = []) => {
+        const all = new Map(old.map((g) => [g.id, g]));
+        for (const g of msg.grades) all.set(g.id, g);
+        return [...all.values()].sort((a, b) => ((a.at || '') < (b.at || '') ? 1 : -1));
+      });
+    }
     // 確認に失敗したという知らせでは、前回の課題一覧を消さない
     if (!msg.problem) {
       let tasks = msg.tasks;

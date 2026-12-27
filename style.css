@@ -63,6 +63,17 @@ main { padding: 0 16px; }
 .news h3 { font-size: 14px; margin: 8px 0 2px; }
 .news p { font-size: 15px; }
 
+.grade { padding: 14px 16px; }
+.grade-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.grade-head .title { font-weight: 600; line-height: 1.4; min-width: 0; }
+.grade-head b { flex: none; max-width: 50%; font-size: 18px; font-variant-numeric: tabular-nums; color: var(--accent); text-align: right; }
+.grade-head b.wait { font-size: 14px; font-weight: 600; color: var(--sub); }
+.grade .meta { font-size: 13px; color: var(--sub); font-variant-numeric: tabular-nums; }
+.grade blockquote { margin: 8px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--bg); font-size: 15px; white-space: pre-wrap; }
+.grade .miss { margin-top: 6px; font-size: 14px; }
+.grade .file { margin-top: 6px; font-size: 14px; }
+.grade button { margin-top: 10px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 12px; background: none; color: var(--accent); box-shadow: inset 0 0 0 1px var(--line); font: inherit; font-weight: 600; cursor: pointer; }
+
 .empty { text-align: center; color: var(--sub); padding: 56px 16px; }
 .empty b { display: block; color: var(--ink); font-size: 18px; }
 .notice { background: var(--urgent-bg); color: var(--urgent); border-radius: 12px; padding: 12px 14px; margin-bottom: 16px; font-size: 14px; }
@@ -91,7 +102,7 @@ textarea { width: 100%; margin-top: 12px; padding: 10px; border: 1px solid var(-
 #toast button { min-height: 44px; padding: 0 12px; border: 0; background: none; color: inherit; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; white-space: nowrap; }
 
 nav { position: fixed; inset: auto 0 0; background: var(--card); border-top: 1px solid var(--line); display: flex; justify-content: center; padding-bottom: env(safe-area-inset-bottom); }
-nav button { flex: 1; max-width: 320px; min-height: 60px; border: 0; background: none; color: var(--sub); font: inherit; font-size: 15px; cursor: pointer; box-shadow: inset 0 3px transparent; }
+nav button { flex: 1; max-width: 213px; min-height: 60px; border: 0; background: none; color: var(--sub); font: inherit; font-size: 15px; cursor: pointer; box-shadow: inset 0 3px transparent; }
 nav button[aria-current] { color: var(--accent); font-weight: 700; box-shadow: inset 0 3px var(--accent); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 nav button:focus-visible { outline-offset: -4px; }
