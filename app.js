@@ -445,7 +445,9 @@ function recordRow(g) {
 }
 
 async function renderSent() {
-  const list = ((await Store.get('grades')) || []).filter((g) => g.sent || (g.id.startsWith('TES') && g.at));
+  const all = await sentRecords();
+  if (!all.some((g) => courseKey(g) === sentCourse)) sentCourse = '';
+  const list = all.filter((g) => !sentCourse || courseKey(g) === sentCourse);
   const root = $('sent-list');
   root.replaceChildren();
   if (!list.length) {
@@ -454,8 +456,7 @@ async function renderSent() {
     root.append(box);
     return;
   }
-  const time = (g) => g.sent?.at || g.at || '';
-  for (const [name, items] of byCourse(list.sort((a, b) => (time(a) < time(b) ? 1 : -1)), await currentCourses())) {
+  for (const [name, items] of byCourse(list, await currentCourses())) {
     const box = el('div', 'group');
     const h = el('h2', '', name);
     h.append(el('span', '', `${items.length}件`));
@@ -504,7 +505,7 @@ const currentCourses = async () => (await Store.get('latest'))?.courses || [];
 function byCourse(list, courses) {
   const groups = new Map();
   for (const g of list) {
-    const key = g.cid || g.course;
+    const key = courseKey(g);
     if (!groups.has(key)) groups.set(key, [g.course, []]);
     groups.get(key)[1].push(g);
   }
@@ -514,21 +515,46 @@ function byCourse(list, courses) {
 
 // --- 科目の選択 ---
 let courseId = '';
+let sentCourse = ''; // 「提出したもの」で選んでいる科目。空ならすべて
+const courseKey = (g) => g.cid || g.course;
+const sentTime = (g) => g.sent?.at || g.at || '';
+// 新しい順
+const sentRecords = async () => ((await Store.get('grades')) || []).filter((g) => g.sent || (g.id.startsWith('TES') && g.at))
+  .sort((a, b) => (sentTime(a) < sentTime(b) ? 1 : -1));
+
 async function renderCourses() {
-  const courses = await currentCourses();
+  let courses = await currentCourses();
+  const records = await sentRecords();
+  const inSent = !$('view-sent').hidden;
+  if (inSent) { // 提出したものがある科目だけを並べ、画面を移らずに絞り込む
+    courses = byCourse(records, courses).map(([name, items]) => ({ id: courseKey(items[0]), name }));
+    if (courses.length) courses.unshift({ id: '', name: 'すべて' });
+  }
   const root = $('courses');
   const inCourse = !$('view-course').hidden;
   root.dataset.any = courses.length ? '1' : '';
-  root.hidden = !courses.length || !(inCourse || ['tasks', 'grades', 'news'].some((v) => !$('view-' + v).hidden));
+  root.hidden = !courses.length || !(inCourse || inSent || ['tasks', 'grades', 'news'].some((v) => !$('view-' + v).hidden));
   const left = root.scrollLeft;
   root.replaceChildren(...courses.map((c) => {
     const b = el('button', '', c.name);
     b.type = 'button';
-    b.setAttribute('aria-pressed', String(inCourse && c.id === courseId));
-    b.addEventListener('click', () => show('course-' + c.id));
+    b.setAttribute('aria-pressed', String(inSent ? c.id === sentCourse : inCourse && c.id === courseId));
+    b.addEventListener('click', () => {
+      if (!inSent) return show('course-' + c.id);
+      sentCourse = c.id;
+      renderCourses();
+      renderSent();
+      scrollTo(0, 0);
+    });
     return b;
   }));
   root.scrollLeft = left;
+  // 選んでいる科目が横に隠れていたら、見える位置まで動かす
+  const on = root.querySelector('[aria-pressed="true"]');
+  if (on) {
+    const [a, b] = [on.getBoundingClientRect(), root.getBoundingClientRect()];
+    if (a.left < b.left || a.right > b.right) root.scrollLeft += a.left - b.left - 16;
+  }
 }
 
 async function renderCourse() {
