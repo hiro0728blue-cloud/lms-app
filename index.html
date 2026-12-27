@@ -24,6 +24,7 @@
     <a id="open-lms" href="https://lms.ynu.ac.jp/" target="_blank" rel="noopener">LMSを開く</a>
     <button type="button" id="check-now">今すぐ確認する</button>
     <button type="button" data-open="times">確認する時刻</button>
+    <button type="button" data-open="sent">提出したもの</button>
     <button type="button" data-open="hidden">消した課題</button>
     <button type="button" data-open="setup" id="menu-setup">スマホの登録</button>
   </div>
@@ -43,6 +44,8 @@
     <button id="time-save" type="button" class="wide">保存する</button>
     <p id="time-state" class="lead" role="status"></p>
   </section>
+  <section id="view-sent" hidden><div id="sent-list"></div></section>
+  <section id="view-item" hidden><div id="item"></div></section>
   <section id="view-hidden" hidden><div id="hidden-list"></div></section>
   <section id="view-setup" hidden>
     <ol class="steps">
@@ -66,7 +69,7 @@
         </div>
       </li>
     </ol>
-    <p class="version">バージョン 4</p>
+    <p class="version">バージョン 5</p>
   </section>
 </main>
 

@@ -1,6 +1,6 @@
-importScripts('store.js?v=4'); // 更新時は番号を上げる(古い内容が使われるのを防ぐ)
+importScripts('store.js?v=5'); // 更新時は番号を上げる(古い内容が使われるのを防ぐ)
 
-const CACHE = 'shell-v4';
+const CACHE = 'shell-v5';
 const SHELL = ['./', 'style.css', 'config.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
@@ -52,7 +52,7 @@ self.addEventListener('push', (e) => {
     const icons = { icon: 'icon-192.png', badge: 'badge-96.png' };
     if (msg.lines.length) {
       const title = msg.title || 'LMSに更新があります';
-      await self.registration.showNotification(title, { ...icons, body: msg.lines.join('\n'), tag: 'news-' + msg.at });
+      await self.registration.showNotification(title, { ...icons, body: msg.lines.join('\n'), tag: 'news-' + (msg.file?.key || msg.at), data: msg.file && '#item-' + msg.file.key.split(':')[0] });
     } else {
       // Androidの決まりで、受信したら必ず何か表示する必要がある。音は鳴らさない
       await self.registration.showNotification('課題一覧を更新しました', { ...icons, tag: 'sync', silent: true });
@@ -63,7 +63,7 @@ self.addEventListener('push', (e) => {
 
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const view = e.notification.tag.startsWith('news-') ? '#news' : '#tasks';
+  const view = e.notification.data || (e.notification.tag.startsWith('news-') ? '#news' : '#tasks');
   e.waitUntil((async () => {
     const [open] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (open) {

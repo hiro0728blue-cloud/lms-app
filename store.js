@@ -41,7 +41,9 @@ const Store = (() => {
       const [x, y] = [a?.[k] || DEFAULT_TIMES, b?.[k] || DEFAULT_TIMES];
       out[k] = y.at > x.at ? y : x;
     }
-    for (const k of ['request', 'checked', 'last', 'want']) out[k] = Math.max(a?.[k] || 0, b?.[k] || 0);
+    for (const k of ['request', 'checked', 'last', 'want', 'subs']) out[k] = Math.max(a?.[k] || 0, b?.[k] || 0);
+    out.files = { ...a?.files };
+    for (const [k, at] of Object.entries(b?.files || {})) out.files[k] = Math.max(out.files[k] || 0, at);
     for (const [id, m] of Object.entries(b?.marks || {})) {
       if (!out.marks[id] || m.at > out.marks[id].at) out.marks[id] = m;
     }
@@ -57,6 +59,10 @@ const Store = (() => {
 
   async function save(msg) {
     if (msg.remote) await set('remote', msg.remote);
+    if (msg.file) { // 頼んだファイルの受け取り方。更新の履歴には残さない
+      await set('file:' + msg.file.key, { ...msg.file, at: Date.now() });
+      return;
+    }
     if (msg.grades) {
       await change('grades', (old = []) => {
         const all = new Map(old.map((g) => [g.id, g]));

@@ -1,8 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const PC = ['localhost', '127.0.0.1'].includes(location.hostname);
 const HOUR = 3600e3;
-const TITLES = { tasks: '課題', news: '更新', grades: '評価', times: '確認する時刻', hidden: '消した課題', setup: 'スマホの登録' };
-const SUB = ['times', 'hidden', 'setup'];
+const TITLES = { tasks: '課題', news: '更新', grades: '評価', times: '確認する時刻', sent: '提出したもの', item: '課題の内容', hidden: '消した課題', setup: 'スマホの登録' };
+const SUB = ['times', 'sent', 'item', 'hidden', 'setup'];
 const MAX_TIMES = 10;
 const WEEK = '日月火水木金土';
 
@@ -49,14 +49,17 @@ function icon(path) {
   return svg;
 }
 
-function describe(task) {
+// onOpen があれば、押すと中身を見られる行にする
+function describe(task, onOpen, hint) {
   const due = task.due && new Date(task.due);
-  const what = el('div', 'what');
+  const what = el(onOpen ? 'button' : 'div', 'what');
+  if (onOpen) { what.type = 'button'; what.addEventListener('click', onOpen); }
   what.append(
     el('div', 'course', [task.course, task.lesson].filter(Boolean).join(' ')),
     el('div', 'title', task.title),
     el('div', 'due', [task.kind, due && `${dueText(due)} まで`].filter(Boolean).join('・')),
   );
+  if (hint) what.append(el('div', 'more-link', hint));
   return what;
 }
 
@@ -106,7 +109,7 @@ function taskRow(task, now, marks) {
     await mark(task.id, 'hidden');
     toast('課題を消しました', '元に戻す', () => mark(task.id, state || ''));
   });
-  li.append(left, describe(task), check, remove);
+  li.append(left, describe(task, () => openItem(task.id), task.submitted && '提出した内容を見る ›'), check, remove);
   return li;
 }
 
@@ -138,6 +141,8 @@ async function renderTasks() {
   }
   for (const [name, tasks] of groups) {
     if (!tasks.length) continue;
+    // 先の課題は数が多いので、まだ出していないものを先に並べる
+    if (name === 'それ以降') tasks.sort((a, b) => !!a.submitted - !!b.submitted);
     const g = el('div', 'group' + (name === '48時間以内' ? ' urgent' : ''));
     const h = el('h2', '', name);
     const sent = tasks.filter((t) => t.submitted).length;
@@ -185,28 +190,231 @@ function gradeRow(g) {
   const head = el('div', 'grade-head');
   head.append(el('span', 'title', g.title), el('b', waiting ? 'wait' : '', waiting ? '結果待ち' : g.score || g.pass || '評価済'));
   const publish = waiting && new Date(g.publish);
-  li.append(el('div', 'meta', [g.lesson, g.kind].filter(Boolean).join('・')), head, el('div', 'meta', [
+  const open = el('button', 'row-open');
+  open.type = 'button';
+  open.addEventListener('click', () => openItem(g.id));
+  li.append(open);
+  open.append(el('div', 'meta', [g.lesson, g.kind].filter(Boolean).join('・')), head, el('div', 'meta', [
     publish && (publish > new Date() ? `${dueText(publish)} に公開` : '次の確認で結果を読みます'),
     g.rate && `得点率 ${g.rate}%`, g.score && g.pass, !waiting && g.at && `${day(g.at)} ${g.id.startsWith('REP') ? '評価' : '実施'}`,
   ].filter(Boolean).join('・')));
   if (g.comment) li.append(el('blockquote', '', g.comment));
   if (g.wrong?.length) li.append(el('div', 'miss', `正解でない問題：${g.wrong.map((w) => `${w.no}(${w.got || '-'}/${w.max}点)`).join('、')}`));
-  (g.files || []).forEach((f, index) => {
-    li.append(el('div', 'file', `添削ファイル：${f.name}${f.folder && !PC ? `（PCの「${f.folder}」に保存）` : ''}`));
-    if (!PC || !f.folder) return;
-    const open = el('button', '', 'フォルダを開く');
-    open.type = 'button';
-    open.addEventListener('click', async () => {
-      const { error } = await post('api/open', { at: g.id, index });
-      if (error) toast(error);
-    });
-    li.append(open);
-  });
+  for (const f of g.files || []) li.append(el('div', 'file', `添削ファイル：${f.name}`));
+  const more = el('button', 'row-open more-link', g.sent || g.files?.length ? '提出した内容とファイルを見る ›' : '詳しく見る ›');
+  more.type = 'button';
+  more.style.marginTop = '4px';
+  more.addEventListener('click', () => openItem(g.id));
+  li.append(more);
   return li;
 }
 
+// --- 課題の内容(提出したもの・評価・ファイル) ---
+let itemId = '';
+function openItem(id) { show('item-' + id); }
+
+function saveAs(url, name) {
+  const a = el('a');
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
+
+const bytes = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+// PCが暗号化して置いたファイルを受け取り、通知で届いた鍵で開く
+async function receiveFile(key) {
+  const got = await Store.get('file:' + key);
+  if (got.blob) return got;
+  const remote = await Store.get('remote');
+  const res = await fetch(`https://api.github.com/repos/${remote.repo}/git/blobs/${got.sha}`, {
+    headers: { Authorization: `Bearer ${remote.token}`, Accept: 'application/vnd.github.raw+json' },
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  const secret = await crypto.subtle.importKey('raw', bytes(got.k), 'AES-GCM', false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: bytes(got.iv), additionalData: new TextEncoder().encode(key) }, secret, await res.arrayBuffer());
+  const type = /\.pdf$/i.test(got.name) ? 'application/pdf' : 'application/octet-stream';
+  const full = { ...got, blob: new Blob([plain], { type }) };
+  await Store.set('file:' + key, full);
+  return full;
+}
+
+const waitingPc = new Set();
+async function saveOnPc(key, name) {
+  waitingPc.add(key);
+  renderItem();
+  let res = await post('api/file', { key, start: true });
+  for (let i = 0; i < 50 && !res.ready && !res.error; i++) {
+    await new Promise((ok) => setTimeout(ok, 4000));
+    res = await post('api/file', { key });
+  }
+  waitingPc.delete(key);
+  if (res.ready) saveAs('api/file?key=' + encodeURIComponent(key), name);
+  else toast(res.error || '取り寄せられませんでした。少し待って、もう一度押してください。');
+  renderItem();
+}
+
+async function askFile(key) {
+  await Store.set('file:' + key, undefined);
+  await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), files: { ...doc?.files, [key]: Date.now() } }));
+  renderItem();
+  const error = await syncNow();
+  toast(error || 'PCに頼みました。PCが起動していれば3〜4分で届き、通知でお知らせします。');
+}
+
+async function fileRow(id, f, sync, onFolder) {
+  const box = el('div', 'get');
+  box.append(el('div', '', f.name));
+  const button = (text, act, quiet) => {
+    const b = el('button', quiet ? 'quiet' : '', text);
+    b.type = 'button';
+    b.addEventListener('click', act);
+    box.append(b);
+    return b;
+  };
+  if (onFolder) button('フォルダを開く', onFolder, true);
+  if (!f.file) return box;
+  const key = `${id}:${f.file}`;
+  if (PC) {
+    const busy = waitingPc.has(key);
+    button(busy ? 'LMSから取り寄せています…（1分ほど）' : '保存する', () => saveOnPc(key, f.name)).disabled = busy;
+    return box;
+  }
+  const got = await Store.get('file:' + key);
+  if (got?.sha || got?.blob) {
+    button('保存する', async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try {
+        const { blob, name } = await receiveFile(key);
+        const url = URL.createObjectURL(blob);
+        saveAs(url, name);
+        setTimeout(() => URL.revokeObjectURL(url), 60e3);
+      } catch (err) {
+        if (err.message === '404') { // 置いてから時間がたって消えた
+          await Store.set('file:' + key, { error: '受け取り期限が切れました。もう一度取り寄せてください。' });
+          renderItem();
+        } else toast('受け取れませんでした。通信を確認して、もう一度押してください。');
+      }
+      b.disabled = false;
+    });
+    return box;
+  }
+  const asked = !got && Date.now() - (sync?.files?.[key] || 0) < 12 * 60e3;
+  if (got?.error) box.append(el('div', 'state', got.error));
+  if (asked) button('PCから届くのを待っています…', () => {}).disabled = true;
+  else if (await Store.get('remote')) button('取り寄せる', () => askFile(key));
+  else box.append(el('div', 'state', 'スマホに取り寄せるには、PCとつなぐ設定が必要です。'));
+  return box;
+}
+
+async function renderItem() {
+  const id = itemId;
+  if (!id) return;
+  const [latest, grades, sync] = await Promise.all([Store.get('latest'), Store.get('grades'), Store.get('sync')]);
+  const g = (grades || []).find((x) => x.id === id);
+  const t = (latest?.tasks || []).find((x) => x.id === id);
+  const about = t || g;
+  const out = [];
+  const card = (title) => {
+    const c = el('div', 'item');
+    if (title) c.append(el('h3', '', title));
+    out.push(c);
+    return c;
+  };
+  if (!about) {
+    const box = el('div', 'empty');
+    box.append(el('b', '', 'この課題の記録はありません'), '次の確認が終わると表示されます。');
+    $('item').replaceChildren(box);
+    return;
+  }
+  const top = card();
+  top.append(el('div', 'meta', [about.course, about.lesson].filter(Boolean).join(' ')), el('h2', '', about.title),
+    el('div', 'meta', [about.kind, t?.due && `${dueText(new Date(t.due))} まで`].filter(Boolean).join('・')));
+
+  const row = (dl, name, value) => {
+    const dd = el('dd');
+    dd.append(...(Array.isArray(value) ? value : [value || el('span', 'none', 'なし')]));
+    dl.append(el('dt', '', name), dd);
+  };
+  const when = (iso) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]}) ${hm(d)}`; };
+  const sent = card('提出した内容');
+  if (t && !t.submitted) {
+    sent.append(el('p', '', `まだ提出していません（LMSの状況：${t.status}）。`));
+  } else if (g?.sent) {
+    const dl = el('dl');
+    if (g.sent.at) row(dl, '提出日時', when(g.sent.at));
+    const files = await Promise.all(g.sent.files.map((f) => fileRow(id, f, sync)));
+    row(dl, 'ファイル', files.length ? files : null);
+    if (g.sent.text) row(dl, '回答', g.sent.text);
+    row(dl, 'コメント', g.sent.comment);
+    sent.append(dl);
+  } else if (id.startsWith('REP')) {
+    sent.append(el('p', '', '提出済みです。中身は次の確認で読み取ります。'));
+  } else {
+    sent.append(el('p', '', `${id.startsWith('TES') ? '受験' : '回答'}済みです${g?.at ? `（${when(g.at)}）` : ''}。自分の回答はLMSで確認してください。`));
+  }
+
+  if (g && !g.open && (!t || t.submitted)) {
+    const c = card('評価');
+    const waiting = !g.score && !g.pass && g.publish;
+    const publish = waiting && new Date(g.publish);
+    c.append(el('div', 'score', waiting ? '結果待ち' : g.score || g.pass || '評価済'));
+    c.append(el('div', 'meta', [publish && (publish > new Date() ? `${dueText(publish)} に公開` : '次の確認で結果を読みます'),
+      g.rate && `得点率 ${g.rate}%`, g.score && g.pass, id.startsWith('REP') && g.at && `${when(g.at)} 評価`].filter(Boolean).join('・')));
+    const dl = el('dl');
+    dl.style.marginTop = '12px';
+    if (id.startsWith('REP')) {
+      row(dl, 'コメント', g.comment);
+      const files = await Promise.all((g.files || []).map((f, index) => fileRow(id, f, sync, PC && f.folder && (async () => {
+        const { error } = await post('api/open', { at: id, index });
+        if (error) toast(error);
+      }))));
+      row(dl, '添削', files.length ? files : null);
+    }
+    if (g.wrong?.length) row(dl, '正解でない問題', g.wrong.map((w) => `${w.no}(${w.got || '-'}/${w.max}点)`).join('、'));
+    if (dl.children.length) c.append(dl);
+  }
+  if (id === itemId) $('item').replaceChildren(...out);
+}
+
+async function renderSent() {
+  const list = ((await Store.get('grades')) || []).filter((g) => g.sent || (g.id.startsWith('TES') && g.at));
+  const root = $('sent-list');
+  root.replaceChildren();
+  if (!list.length) {
+    const box = el('div', 'empty');
+    box.append(el('b', '', 'まだ記録がありません'), '次の確認が終わると、提出したものが科目ごとに並びます。');
+    root.append(box);
+    return;
+  }
+  const time = (g) => g.sent?.at || g.at || '';
+  const courses = new Map();
+  for (const g of list.sort((a, b) => (time(a) < time(b) ? 1 : -1))) courses.set(g.course, [...(courses.get(g.course) || []), g]);
+  for (const [name, items] of courses) {
+    const box = el('div', 'group');
+    const h = el('h2', '', name);
+    h.append(el('span', '', `${items.length}件`));
+    const ul = el('ul', 'list');
+    for (const g of items) {
+      const d = time(g) && new Date(time(g));
+      const li = el('li', 'sent-row');
+      const files = g.sent?.files.length;
+      li.append(describe({ course: '', lesson: g.lesson, title: g.title,
+        kind: [d && `${d.getMonth() + 1}/${d.getDate()} ${g.sent ? '提出' : '実施'}`, files && `ファイル${files}件`, g.score || (g.sent && (g.open ? '未評価' : '評価済'))].filter(Boolean).join('・') },
+      () => openItem(g.id)));
+      ul.append(li);
+    }
+    box.append(h, ul);
+    root.append(box);
+  }
+}
+
 async function renderGrades() {
-  const grades = (await Store.get('grades')) || [];
+  const grades = ((await Store.get('grades')) || []).filter((g) => !g.open);
   const root = $('grades');
   root.replaceChildren();
   if (!grades.length) {
@@ -223,7 +431,7 @@ async function renderGrades() {
     const ul = el('ul', 'list');
     ul.append(...list.map((x) => {
       const row = gradeRow(x);
-      if (newest) row.firstChild.textContent = [x.course, x.lesson].filter(Boolean).join(' ');
+      if (newest) row.querySelector('.meta').textContent = [x.course, x.lesson].filter(Boolean).join(' ');
       return row;
     }));
     g.append(h, ul);
@@ -272,8 +480,15 @@ async function renderNews() {
   }
 }
 
-function show(view) {
-  if (!TITLES[view]) view = 'tasks';
+function show(target) {
+  const id = target.match(/^item-([A-Z]{3}\d+)$/)?.[1];
+  let view = id ? 'item' : target;
+  if (!TITLES[view] || (view === 'item' && !id)) view = target = 'tasks';
+  if (id) {
+    if (id !== itemId) $('item').replaceChildren();
+    itemId = id;
+    renderItem();
+  }
   for (const v of Object.keys(TITLES)) $('view-' + v).hidden = v !== view;
   document.querySelectorAll('nav button').forEach((b) => {
     if (b.dataset.view === view) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -285,7 +500,10 @@ function show(view) {
   document.querySelector('nav').hidden = sub;
   closeMenu();
   if (view === 'times') openTimes();
-  if (location.hash.slice(1) !== view) history[sub && !SUB.includes(location.hash.slice(1)) ? 'pushState' : 'replaceState'](null, '', '#' + view);
+  if (location.hash.slice(1) !== target) {
+    // 一覧から中身を開いたときは、戻るボタンで元の一覧に戻れるようにする
+    history[sub ? 'pushState' : 'replaceState']({ inside: sub }, '', '#' + target);
+  }
   scrollTo(0, 0);
 }
 
@@ -426,7 +644,7 @@ $('more').addEventListener('click', () => {
 document.addEventListener('click', (e) => { if (!e.target.closest('#menu, #more')) closeMenu(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('menu').hidden) { closeMenu(); $('more').focus(); } });
 document.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => show(b.dataset.open)));
-$('back').addEventListener('click', () => show('tasks'));
+$('back').addEventListener('click', () => (history.state?.inside ? history.back() : show('tasks')));
 addEventListener('popstate', () => show(location.hash.slice(1)));
 
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -480,7 +698,7 @@ addEventListener('appinstalled', () => { $('install').hidden = true; });
 if (matchMedia('(display-mode: standalone)').matches) $('install-text').textContent = '追加済みです。';
 
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
-const render = () => Promise.all([renderTasks(), renderNews(), renderGrades(), renderHidden()]);
+const render = () => Promise.all([renderTasks(), renderNews(), renderGrades(), renderSent(), renderItem(), renderHidden()]);
 
 async function loadPc() {
   const res = await fetch('api/data').catch(() => null);
@@ -514,10 +732,10 @@ async function askCheck(force) {
   if (!PC && !await Store.get('remote')) return '';
   const [sync, latest] = await Promise.all([Store.get('sync'), Store.get('latest')]);
   const last = Math.max(sync?.last || 0, sync?.request || 0, latest ? +new Date(latest.at) : 0);
-  // 評価がまだ1件も届いていなければ、全部送ってもらう(届かなければ翌日もう一度頼む)
-  const want = !PC && !(await Store.get('grades')) && Date.now() - (sync?.want || 0) > 24 * HOUR;
+  // 提出内容がまだ1件も届いていなければ、評価と一緒に全部送ってもらう(届かなければ翌日もう一度頼む)
+  const want = !PC && !(await Store.get('grades'))?.some((g) => g.sent) && Date.now() - (sync?.subs || 0) > 24 * HOUR;
   if (!force && !want && Date.now() - last < CHECK_GAP) return '';
-  if (want) await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), want: Date.now() }));
+  if (want) await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), want: Date.now(), subs: Date.now() }));
   const error = PC ? (await post('api/check', {})).error
     : (await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), request: Date.now() })), await syncNow());
   if (error) return error;
