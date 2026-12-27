@@ -32,6 +32,11 @@ header { position: relative; }
 #menu > * { display: flex; align-items: center; width: 100%; min-height: 48px; padding: 0 18px; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
 #menu > *:hover { background: var(--bg); }
 main { padding: 0 16px; }
+.courses { display: flex; gap: 8px; overflow-x: auto; padding: 4px 16px 14px; scrollbar-width: none; scroll-padding: 0 16px; }
+.courses::-webkit-scrollbar { display: none; }
+.courses button { flex: none; max-width: 210px; min-height: 44px; padding: 0 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 22px; background: var(--card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.courses button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+@media (hover: hover) { .courses { flex-wrap: wrap; } }
 
 .group { margin-bottom: 24px; }
 .group > h2 { font-size: 14px; color: var(--sub); margin: 0 0 8px; display: flex; justify-content: space-between; }

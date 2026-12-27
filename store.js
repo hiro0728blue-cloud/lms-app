@@ -41,7 +41,7 @@ const Store = (() => {
       const [x, y] = [a?.[k] || DEFAULT_TIMES, b?.[k] || DEFAULT_TIMES];
       out[k] = y.at > x.at ? y : x;
     }
-    for (const k of ['request', 'checked', 'last', 'want', 'subs']) out[k] = Math.max(a?.[k] || 0, b?.[k] || 0);
+    for (const k of ['request', 'checked', 'last', 'want', 'subs', 'pull', 'data']) out[k] = Math.max(a?.[k] || 0, b?.[k] || 0);
     out.files = { ...a?.files };
     for (const [k, at] of Object.entries(b?.files || {})) out.files[k] = Math.max(out.files[k] || 0, at);
     for (const [id, m] of Object.entries(b?.marks || {})) {
@@ -88,5 +88,15 @@ const Store = (() => {
         : [...news, { at: msg.at, lines: msg.lines }].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 50)));
     }
   }
-  return { get, set, change, merge, decode, save };
+  // GitHubから受け取った、課題・評価・お知らせの一覧
+  async function saveData(data) {
+    await set('latest', { at: data.at, tasks: data.tasks, courses: data.courses });
+    await set('grades', data.grades);
+    await change('news', (mine = []) => {
+      const all = new Map([...mine, ...data.news].map((n) => [n.at, n]));
+      return [...all.values()].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 80);
+    });
+    await set('dataSeen', data.stamp);
+  }
+  return { saveData, get, set, change, merge, decode, save };
 })();

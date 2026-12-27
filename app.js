@@ -1,8 +1,8 @@
 const $ = (id) => document.getElementById(id);
 const PC = ['localhost', '127.0.0.1'].includes(location.hostname);
 const HOUR = 3600e3;
-const TITLES = { tasks: '課題', news: '更新', grades: '評価', times: '確認する時刻', sent: '提出したもの', item: '課題の内容', pages: 'ファイル', hidden: '消した課題', setup: 'スマホの登録' };
-const SUB = ['times', 'sent', 'item', 'pages', 'hidden', 'setup'];
+const TITLES = { tasks: '課題', news: 'お知らせ', grades: '評価', course: '科目', times: '確認する時刻', sent: '提出したもの', item: '課題の内容', pages: 'ファイル', hidden: '消した課題', setup: 'スマホの登録' };
+const SUB = ['course', 'times', 'sent', 'item', 'pages', 'hidden', 'setup'];
 const MAX_TIMES = 10;
 const WEEK = '日月火水木金土';
 
@@ -431,6 +431,19 @@ async function renderItem() {
   if (id === itemId) $('item').replaceChildren(...out);
 }
 
+function recordRow(g) {
+  const time = g.sent?.at || g.at;
+  const d = time && new Date(time);
+  const files = g.sent?.files.length;
+  const wait = !g.score && !g.pass && g.publish;
+  const li = el('li', 'sent-row');
+  li.append(describe({ course: '', lesson: g.lesson, title: g.title,
+    kind: [d && `${d.getMonth() + 1}/${d.getDate()} ${g.sent ? '提出' : '実施'}`, files && `ファイル${files}件`,
+      g.score || g.pass || (wait ? '結果待ち' : g.sent && (g.open ? '未評価' : '評価済'))].filter(Boolean).join('・') },
+  () => openItem(g.id)));
+  return li;
+}
+
 async function renderSent() {
   const list = ((await Store.get('grades')) || []).filter((g) => g.sent || (g.id.startsWith('TES') && g.at));
   const root = $('sent-list');
@@ -442,22 +455,12 @@ async function renderSent() {
     return;
   }
   const time = (g) => g.sent?.at || g.at || '';
-  const courses = new Map();
-  for (const g of list.sort((a, b) => (time(a) < time(b) ? 1 : -1))) courses.set(g.course, [...(courses.get(g.course) || []), g]);
-  for (const [name, items] of courses) {
+  for (const [name, items] of byCourse(list.sort((a, b) => (time(a) < time(b) ? 1 : -1)), await currentCourses())) {
     const box = el('div', 'group');
     const h = el('h2', '', name);
     h.append(el('span', '', `${items.length}件`));
     const ul = el('ul', 'list');
-    for (const g of items) {
-      const d = time(g) && new Date(time(g));
-      const li = el('li', 'sent-row');
-      const files = g.sent?.files.length;
-      li.append(describe({ course: '', lesson: g.lesson, title: g.title,
-        kind: [d && `${d.getMonth() + 1}/${d.getDate()} ${g.sent ? '提出' : '実施'}`, files && `ファイル${files}件`, g.score || (g.sent && (g.open ? '未評価' : '評価済'))].filter(Boolean).join('・') },
-      () => openItem(g.id)));
-      ul.append(li);
-    }
+    ul.append(...items.map(recordRow));
     box.append(h, ul);
     root.append(box);
   }
@@ -492,9 +495,73 @@ async function renderGrades() {
   // テストの日付は受けた日なので、結果が公開された日で数える
   const recent = grades.filter((g) => known(g) && Math.max(new Date(g.at || 0), new Date(g.publish || 0)) > week);
   add('この1週間', recent, true);
-  const courses = new Map();
-  for (const g of grades) if (!recent.includes(g)) courses.set(g.course, [...(courses.get(g.course) || []), g]);
-  for (const [name, list] of courses) add(name, list);
+  for (const [name, list] of byCourse(grades.filter((g) => !recent.includes(g)), await currentCourses())) add(name, list);
+}
+
+const currentCourses = async () => (await Store.get('latest'))?.courses || [];
+
+// 科目の番号でまとめる。同じ番号なら、名前が変わっても1つになる。いまない科目は後ろに置く
+function byCourse(list, courses) {
+  const groups = new Map();
+  for (const g of list) {
+    const key = g.cid || g.course;
+    if (!groups.has(key)) groups.set(key, [g.course, []]);
+    groups.get(key)[1].push(g);
+  }
+  const old = (key) => courses.length > 0 && !courses.some((c) => c.id === key);
+  return [...groups].sort(([a], [b]) => old(a) - old(b)).map(([, group]) => group);
+}
+
+// --- 科目の選択 ---
+let courseId = '';
+async function renderCourses() {
+  const courses = await currentCourses();
+  const root = $('courses');
+  const inCourse = !$('view-course').hidden;
+  root.dataset.any = courses.length ? '1' : '';
+  root.hidden = !courses.length || !(inCourse || ['tasks', 'grades', 'news'].some((v) => !$('view-' + v).hidden));
+  const left = root.scrollLeft;
+  root.replaceChildren(...courses.map((c) => {
+    const b = el('button', '', c.name);
+    b.type = 'button';
+    b.setAttribute('aria-pressed', String(inCourse && c.id === courseId));
+    b.addEventListener('click', () => show('course-' + c.id));
+    return b;
+  }));
+  root.scrollLeft = left;
+}
+
+async function renderCourse() {
+  if ($('view-course').hidden) return;
+  const [latest, grades, sync] = await Promise.all([Store.get('latest'), Store.get('grades'), Store.get('sync')]);
+  if ($('view-course').hidden) return; // 読んでいる間に別の画面へ移った
+  const id = courseId;
+  const root = $('course');
+  const marks = sync?.marks || {};
+  const now = new Date();
+  const name = latest?.courses?.find((c) => c.id === id)?.name || (grades || []).find((g) => g.cid === id)?.course;
+  document.querySelector('h1').textContent = name || '科目';
+  root.replaceChildren();
+  const add = (title, rows) => {
+    if (!rows.length) return;
+    const box = el('div', 'group');
+    const h = el('h2', '', title);
+    h.append(el('span', '', `${rows.length}件`));
+    const ul = el('ul', 'list');
+    ul.append(...rows);
+    box.append(h, ul);
+    root.append(box);
+  };
+  const tasks = (latest?.tasks || []).filter((t) => t.cid === id && !(t.due && new Date(t.due) <= now) && marks[t.id]?.s !== 'hidden');
+  add('まだ出していない課題', tasks.filter((t) => !t.submitted).map((t) => taskRow(t, now, marks)));
+  const time = (g) => g.sent?.at || g.at || '';
+  add('提出したもの・評価', (grades || []).filter((g) => g.cid === id && (g.sent || g.at || g.score))
+    .sort((a, b) => (time(a) < time(b) ? 1 : -1)).map(recordRow));
+  if (!root.children.length) {
+    const box = el('div', 'empty');
+    box.append(el('b', '', '課題も提出したものもありません'), '新しい課題が出ると、ここに並びます。');
+    root.append(box);
+  }
 }
 
 async function renderNews() {
@@ -503,7 +570,7 @@ async function renderNews() {
   root.replaceChildren();
   if (!news.length) {
     const box = el('div', 'empty');
-    box.append(el('b', '', 'まだ更新はありません'), '新しい課題や資料、締切の変更がここに残ります。');
+    box.append(el('b', '', 'まだお知らせはありません'), '新しい課題や資料、提出の反映、評価、テストの結果がここに残ります。');
     root.append(box);
   }
   for (const n of news) {
@@ -533,8 +600,9 @@ async function renderNews() {
 function show(target) {
   const id = target.match(/^item-([A-Z]{3}\d+)$/)?.[1];
   const file = target.match(/^pages-(REP\d+)-(FIL\d+)$/);
-  let view = id ? 'item' : file ? 'pages' : target;
-  if (!TITLES[view] || (view === 'item' && !id) || (view === 'pages' && !file)) view = target = 'tasks';
+  const course = target.match(/^course-(\w+)$/)?.[1];
+  let view = id ? 'item' : file ? 'pages' : course ? 'course' : target;
+  if (!TITLES[view] || (view === 'item' && !id) || (view === 'pages' && !file) || (view === 'course' && !course)) view = target = 'tasks';
   if (file) renderPages(`${file[1]}:${file[2]}`); else clearPages();
   if (id) {
     if (id !== itemId) $('item').replaceChildren();
@@ -551,10 +619,14 @@ function show(target) {
   $('received').hidden = view !== 'tasks';
   document.querySelector('nav').hidden = sub;
   closeMenu();
+  if (course) courseId = course;
+  renderCourses();
+  renderCourse();
   if (view === 'times') openTimes();
   if (location.hash.slice(1) !== target) {
     // 一覧から中身を開いたときは、戻るボタンで元の一覧に戻れるようにする
-    history[sub ? 'pushState' : 'replaceState']({ inside: sub }, '', '#' + target);
+    const swap = !sub || (course && location.hash.startsWith('#course-')); // 科目から科目へ移っても、戻る先は元の一覧
+    history[swap ? 'replaceState' : 'pushState'](sub && swap ? history.state : { inside: sub }, '', '#' + target);
   }
   scrollTo(0, 0);
 }
@@ -750,7 +822,7 @@ addEventListener('appinstalled', () => { $('install').hidden = true; });
 if (matchMedia('(display-mode: standalone)').matches) $('install-text').textContent = '追加済みです。';
 
 document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
-const render = () => Promise.all([renderTasks(), renderNews(), renderGrades(), renderSent(), renderItem(), renderHidden()]);
+const render = () => Promise.all([renderTasks(), renderNews(), renderGrades(), renderSent(), renderItem(), renderCourses(), renderCourse(), renderHidden()]);
 
 async function loadPc() {
   const res = await fetch('api/data').catch(() => null);
@@ -770,9 +842,43 @@ async function refresh() {
   await render();
   if (await Store.get('remote')) {
     const error = await syncNow();
+    await pullData();
     await render();
     if (!$('view-times').hidden) await timeState(error);
   }
+}
+
+// 一覧はGitHubに暗号化して置いてあるものを読む。鍵は、このスマホの通知の登録に入っている秘密の値から作る
+let pulling;
+function pullData() {
+  pulling ||= pullOnce().catch(() => {}).finally(() => { pulling = null; });
+  return pulling;
+}
+
+async function pullOnce() {
+  const [remote, sync, seen] = await Promise.all([Store.get('remote'), Store.get('sync'), Store.get('dataSeen')]);
+  if (PC || !remote) return;
+  if (!seen && Date.now() - (sync?.pull || 0) > 10 * 60e3) {
+    await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), pull: Date.now() }));
+    await syncNow();
+    return;
+  }
+  if (!sync?.data || sync.data === seen) return;
+  const reg = await navigator.serviceWorker?.getRegistration();
+  const auth = (await reg?.pushManager.getSubscription())?.getKey('auth');
+  if (!auth) return;
+  const res = await fetch(`https://api.github.com/repos/${remote.repo}/contents/data.bin?ref=app-data`, {
+    cache: 'no-store', headers: { Authorization: `Bearer ${remote.token}`, Accept: 'application/vnd.github.raw+json' },
+  });
+  if (!res.ok) return;
+  const body = new Uint8Array(await res.arrayBuffer());
+  const enc = new TextEncoder();
+  const base = await crypto.subtle.importKey('raw', auth, 'HKDF', false, ['deriveKey']);
+  const secret = await crypto.subtle.deriveKey({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode('lms-checker data') },
+    base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: body.slice(0, 12), additionalData: enc.encode('data') }, secret, body.slice(12));
+  const data = JSON.parse(new TextDecoder().decode(plain));
+  if (data.stamp !== seen) await Store.saveData(data);
 }
 
 // LMSからは「提出した」という知らせが来ない。アプリを開いたときと、LMSの画面から戻ったときに確認を頼む
@@ -784,10 +890,7 @@ async function askCheck(force) {
   if (!PC && !await Store.get('remote')) return '';
   const [sync, latest] = await Promise.all([Store.get('sync'), Store.get('latest')]);
   const last = Math.max(sync?.last || 0, sync?.request || 0, latest ? +new Date(latest.at) : 0);
-  // 提出内容がまだ1件も届いていなければ、評価と一緒に全部送ってもらう(届かなければ翌日もう一度頼む)
-  const want = !PC && !(await Store.get('grades'))?.some((g) => g.sent) && Date.now() - (sync?.subs || 0) > 24 * HOUR;
-  if (!force && !want && Date.now() - last < CHECK_GAP) return '';
-  if (want) await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), want: Date.now(), subs: Date.now() }));
+  if (!force && Date.now() - last < CHECK_GAP) return '';
   const error = PC ? (await post('api/check', {})).error
     : (await Store.change('sync', (doc) => ({ ...Store.merge(doc, {}), request: Date.now() })), await syncNow());
   if (error) return error;
@@ -803,7 +906,7 @@ function watchCheck(before) {
   renderTasks();
   watching = setInterval(async () => {
     if (document.hidden) return;
-    if (PC) await loadPc(); else await syncNow();
+    if (PC) await loadPc(); else { await syncNow(); await pullData(); }
     const done = ((await Store.get('sync'))?.last || 0) > before;
     if (done) checkingUntil = 0;
     if (done || Date.now() > checkingUntil) clearInterval(watching);
@@ -840,7 +943,7 @@ setInterval(() => (PC ? loadPc() : renderTasks()), PC ? 30e3 : 60e3);
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', (e) => {
       if (e.data.startsWith('#')) show(e.data.slice(1));
-      render();
+      refresh();
     });
     try {
       await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
@@ -851,4 +954,6 @@ setInterval(() => (PC ? loadPc() : renderTasks()), PC ? 30e3 : 60e3);
     }
   }
   await setupPush();
+  await pullData(); // 初回は、通知の準備ができてから読めるようになる
+  await render();
 })();
