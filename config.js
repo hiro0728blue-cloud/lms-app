@@ -1,0 +1,1 @@
+self.VAPID_PUBLIC_KEY = 'BKw6yI4mCr-ZIFNaaNxvRDEiaCD-ijso5X8gAMhsaye0q-K8FbTXP6zT6saDou35ta1cODCjJxg3CyvDphDzWR4';

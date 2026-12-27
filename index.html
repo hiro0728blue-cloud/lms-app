@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f2f5f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101618" media="(prefers-color-scheme: dark)">
+<title>LMSチェッカー</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div>
+    <h1>課題</h1>
+    <p id="received"></p>
+  </div>
+  <a class="lms" href="https://lms.ynu.ac.jp/" target="_blank" rel="noopener">LMSを開く</a>
+</header>
+
+<main>
+  <section id="view-tasks">
+    <div id="notice" class="notice" hidden></div>
+    <div id="tasks"></div>
+  </section>
+  <section id="view-news" hidden><div id="news"></div></section>
+  <section id="view-setup" hidden>
+    <ol class="steps">
+      <li>
+        <h2>ホーム画面に追加する</h2>
+        <p id="install-text">Chromeの右上のメニューから「ホーム画面に追加」を選び、追加したアイコンから開き直します。</p>
+        <button id="install" type="button" hidden>アプリを追加</button>
+      </li>
+      <li>
+        <h2>通知を許可する</h2>
+        <p id="push-text">許可すると、このスマホの登録コードが作られます。</p>
+        <button id="subscribe" type="button">通知を許可する</button>
+      </li>
+      <li>
+        <h2>登録コードをPCに渡す</h2>
+        <p id="code-text">先に通知を許可してください。</p>
+        <textarea id="code" rows="4" readonly hidden aria-label="登録コード"></textarea>
+        <div class="row">
+          <button id="share" type="button" hidden>共有する</button>
+          <button id="copy" type="button" class="quiet" hidden>コピー</button>
+        </div>
+      </li>
+    </ol>
+  </section>
+</main>
+
+<nav aria-label="画面の切り替え">
+  <button type="button" data-view="tasks" aria-current="page">課題</button>
+  <button type="button" data-view="news">更新</button>
+  <button type="button" data-view="setup">設定</button>
+</nav>
+
+<script src="config.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
