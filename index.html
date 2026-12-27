@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#f2f5f6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101618" media="(prefers-color-scheme: dark)">
@@ -14,11 +14,19 @@
 </head>
 <body>
 <header>
-  <div>
+  <button id="back" class="icon" type="button" aria-label="戻る" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <div class="head">
     <h1>課題</h1>
     <p id="received"></p>
   </div>
-  <a class="lms" href="https://lms.ynu.ac.jp/" target="_blank" rel="noopener">LMSを開く</a>
+  <button id="more" class="icon" type="button" aria-label="メニュー" aria-haspopup="true" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
+  <div id="menu" hidden>
+    <a href="https://lms.ynu.ac.jp/" target="_blank" rel="noopener">LMSを開く</a>
+    <button type="button" id="check-now">今すぐ確認する</button>
+    <button type="button" data-open="times">確認する時刻</button>
+    <button type="button" data-open="hidden">消した課題</button>
+    <button type="button" data-open="setup" id="menu-setup">スマホの登録</button>
+  </div>
 </header>
 
 <main>
@@ -27,6 +35,14 @@
     <div id="tasks"></div>
   </section>
   <section id="view-news" hidden><div id="news"></div></section>
+  <section id="view-times" hidden>
+    <p class="lead">この時刻にPCがLMSを確認し、更新があれば通知します。10回まで設定できます。</p>
+    <ul id="time-list" class="list times"></ul>
+    <button id="time-add" type="button" class="quiet wide">時刻を追加</button>
+    <button id="time-save" type="button" class="wide">保存する</button>
+    <p id="time-state" class="lead" role="status"></p>
+  </section>
+  <section id="view-hidden" hidden><div id="hidden-list"></div></section>
   <section id="view-setup" hidden>
     <ol class="steps">
       <li>
@@ -49,15 +65,15 @@
         </div>
       </li>
     </ol>
-    <p class="version">バージョン 2</p>
+    <p class="version">バージョン 3</p>
   </section>
 </main>
 
 <nav aria-label="画面の切り替え">
   <button type="button" data-view="tasks" aria-current="page">課題</button>
   <button type="button" data-view="news">更新</button>
-  <button type="button" data-view="setup">設定</button>
 </nav>
+<div id="toast" role="status" hidden><span></span><button type="button"></button></div>
 
 <script src="config.js"></script>
 <script src="store.js"></script>

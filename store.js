@@ -19,6 +19,35 @@ const Store = (() => {
   const get = (key) => run('readonly', (s) => s.get(key));
   const set = (key, value) => run('readwrite', (s) => s.put(value, key));
 
+  // 読んで書き戻すまでを1つの処理にする(通知が続けて届いても、内容が失われない)
+  const change = async (key, fn) => {
+    const db = await open();
+    return new Promise((ok, ng) => {
+      const tx = db.transaction('kv', 'readwrite');
+      const store = tx.objectStore('kv');
+      let result;
+      const req = store.get(key);
+      req.onsuccess = () => { result = fn(req.result); store.put(result, key); };
+      tx.oncomplete = () => ok(result);
+      tx.onerror = tx.onabort = () => ng(tx.error);
+    });
+  };
+
+  // スマホとPCで共有する設定。項目ごとに新しい方を採用する(PC側の sync.py と同じ規則)
+  const DEFAULT_TIMES = { value: ['08:00', '18:00'], at: 0 };
+  function merge(a, b) {
+    const out = { v: 1, marks: { ...a?.marks } };
+    for (const k of ['times', 'applied']) {
+      const [x, y] = [a?.[k] || DEFAULT_TIMES, b?.[k] || DEFAULT_TIMES];
+      out[k] = y.at > x.at ? y : x;
+    }
+    for (const k of ['request', 'checked']) out[k] = Math.max(a?.[k] || 0, b?.[k] || 0);
+    for (const [id, m] of Object.entries(b?.marks || {})) {
+      if (!out.marks[id] || m.at > out.marks[id].at) out.marks[id] = m;
+    }
+    return out;
+  }
+
   // PCから届いたデータを読み取る。普段はJSONのまま、入りきらないときだけ圧縮されて届く
   async function decode(bytes) {
     if (new Uint8Array(bytes)[0] === 0x7b) return JSON.parse(new TextDecoder().decode(bytes));
@@ -27,19 +56,24 @@ const Store = (() => {
   }
 
   async function save(msg) {
-    const latest = await get('latest');
+    if (msg.remote) await set('remote', msg.remote);
     // 確認に失敗したという知らせでは、前回の課題一覧を消さない
-    if (!msg.problem && (!latest || latest.at <= msg.at)) {
-      await set('latest', { at: msg.at, tasks: msg.tasks, omitted: msg.omitted || 0 });
+    if (!msg.problem) {
+      let tasks = msg.tasks;
+      if (msg.parts > 1) { // 長い一覧は数通に分かれて届く。そろってから入れ替える
+        const box = await change('parts', (old) => {
+          const got = old?.at === msg.at ? old.got : {};
+          return { at: msg.at, got: { ...got, [msg.part]: msg.tasks } };
+        });
+        const got = Object.values(box.got);
+        tasks = got.length === msg.parts ? Array.from({ length: msg.parts }, (_, i) => box.got[i]).flat() : null;
+      }
+      if (tasks) await change('latest', (old) => (old && old.at > msg.at ? old : { at: msg.at, tasks }));
     }
     if (msg.lines.length) {
-      const news = (await get('news')) || [];
-      if (!news.some((n) => n.at === msg.at)) {
-        news.push({ at: msg.at, lines: msg.lines });
-        news.sort((a, b) => (a.at < b.at ? 1 : -1));
-        await set('news', news.slice(0, 50));
-      }
+      await change('news', (news = []) => (news.some((n) => n.at === msg.at) ? news
+        : [...news, { at: msg.at, lines: msg.lines }].sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 50)));
     }
   }
-  return { get, set, decode, save };
+  return { get, set, change, merge, decode, save };
 })();

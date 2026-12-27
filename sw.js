@@ -1,6 +1,6 @@
-importScripts('store.js?v=2'); // 更新時は番号を上げる(古い内容が使われるのを防ぐ)
+importScripts('store.js?v=3'); // 更新時は番号を上げる(古い内容が使われるのを防ぐ)
 
-const CACHE = 'shell-v2';
+const CACHE = 'shell-v3';
 const SHELL = ['./', 'style.css', 'config.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
