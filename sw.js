@@ -1,11 +1,11 @@
-importScripts('store.js');
+importScripts('store.js?v=2'); // 更新時は番号を上げる(古い内容が使われるのを防ぐ)
 
-const CACHE = 'shell-v1';
+const CACHE = 'shell-v2';
 const SHELL = ['./', 'style.css', 'config.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))));
 });
 
 self.addEventListener('activate', (e) => {
@@ -38,9 +38,16 @@ self.addEventListener('push', (e) => {
   e.waitUntil((async () => {
     let msg;
     try {
-      msg = await Store.receive(await e.data.arrayBuffer());
-    } catch {
-      msg = { lines: ['通知を読み取れませんでした。LMSを確認してください。'] };
+      msg = await Store.decode(e.data.arrayBuffer());
+    } catch (err) {
+      msg = { at: Date.now(), title: '通知を読み取れませんでした', lines: ['LMSを確認してください。', `原因: ${err.name} ${err.message}`] };
+    }
+    if (msg.v) {
+      try {
+        await Store.save(msg);
+      } catch (err) {
+        msg.lines = [...msg.lines, `(アプリに保存できませんでした: ${err.name} ${err.message})`];
+      }
     }
     const icons = { icon: 'icon-192.png', badge: 'badge-96.png' };
     if (msg.lines.length) {

@@ -19,10 +19,14 @@ const Store = (() => {
   const get = (key) => run('readonly', (s) => s.get(key));
   const set = (key, value) => run('readwrite', (s) => s.put(value, key));
 
-  // PCから届いた圧縮データを読み取って保存し、内容を返す
-  async function receive(bytes) {
+  // PCから届いたデータを読み取る。普段はJSONのまま、入りきらないときだけ圧縮されて届く
+  async function decode(bytes) {
+    if (new Uint8Array(bytes)[0] === 0x7b) return JSON.parse(new TextDecoder().decode(bytes));
     const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    const msg = JSON.parse(await new Response(stream).text());
+    return JSON.parse(await new Response(stream).text());
+  }
+
+  async function save(msg) {
     const latest = await get('latest');
     // 確認に失敗したという知らせでは、前回の課題一覧を消さない
     if (!msg.problem && (!latest || latest.at <= msg.at)) {
@@ -36,7 +40,6 @@ const Store = (() => {
         await set('news', news.slice(0, 50));
       }
     }
-    return msg;
   }
-  return { get, set, receive };
+  return { get, set, decode, save };
 })();

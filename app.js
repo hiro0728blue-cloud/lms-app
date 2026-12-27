@@ -199,7 +199,7 @@ setInterval(renderTasks, 60e3);
   show(location.hash.slice(1));
   if (PREVIEW) {
     const res = await fetch('preview-data').catch(() => null);
-    if (res?.ok) await Store.receive(await res.arrayBuffer());
+    if (res?.ok) await Store.save(await Store.decode(await res.arrayBuffer()));
   }
   await render();
   if ('serviceWorker' in navigator) {
@@ -208,7 +208,7 @@ setInterval(renderTasks, 60e3);
       render();
     });
     try {
-      await navigator.serviceWorker.register('sw.js');
+      await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
     } catch {
       $('push-text').textContent = '通知の準備ができませんでした。通信を確認して、アプリを開き直してください。';
       $('subscribe').disabled = true;
