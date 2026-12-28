@@ -694,7 +694,7 @@ function show(target) {
   document.querySelector('h1').textContent = TITLES[view];
   const sub = SUB.includes(view);
   $('back').hidden = !sub;
-  $('received').hidden = view !== 'tasks';
+  $('status').hidden = view !== 'tasks';
   document.querySelector('nav').hidden = sub;
   closeMenu();
   if (course) courseId = course;
