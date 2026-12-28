@@ -86,6 +86,13 @@ button.row-open { padding: 0; }
 .news time { font-size: 13px; color: var(--sub); }
 .news h3 { font-size: 14px; margin: 8px 0 2px; }
 .news p { font-size: 15px; }
+.info-body { margin: 6px 0 10px; padding: 10px 0 0 12px; border-left: 3px solid var(--line); }
+.info-body .meta { font-size: 13px; color: var(--sub); }
+.info-body .body { margin-top: 6px; font-size: 15px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.info-body .body.short { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.info-body a { color: var(--accent); }
+.info-body .files { margin-top: 10px; font-size: 13px; color: var(--sub); overflow-wrap: anywhere; }
+.news button.fold { display: block; margin: 0; padding: 0; min-height: 44px; box-shadow: none; font-size: 14px; }
 
 .grade { padding: 14px 16px; }
 .grade-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }

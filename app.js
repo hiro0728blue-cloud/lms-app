@@ -590,6 +590,56 @@ async function renderCourse() {
   }
 }
 
+// 文中のURLを押せるようにする
+function linked(text) {
+  const out = [];
+  let from = 0;
+  for (const m of text.matchAll(/https?:\/\/[\w\-.~:/?#[\]@!$&'()*+,;=%]+/g)) {
+    let url = m[0].replace(/[.,;:!?')\]]+$/, '');
+    if ((url.match(/\(/g) || []).length > (url.match(/\)/g) || []).length && m[0][url.length] === ')') url += ')';
+    const a = el('a', '', url);
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    out.push(text.slice(from, m.index), a);
+    from = m.index + url.length;
+  }
+  return [...out, text.slice(from)];
+}
+
+const openNotices = new Set(); // 開いている本文。描き直しても閉じないように覚えておく
+function noticeBody(key, notice) {
+  const box = el('div', 'info-body');
+  const body = el('div', 'body');
+  const fold = el('button', 'fold');
+  fold.type = 'button';
+  const files = el('div', 'files');
+  if (notice.files.length) {
+    const lms = el('a', '', 'LMSを開く');
+    Object.assign(lms, { href: 'https://lms.ynu.ac.jp/', target: '_blank', rel: 'noopener noreferrer' });
+    files.append(`添付ファイル：${notice.files.join('、')}　`, lms);
+  }
+  const long = notice.text.length > 90 || notice.text.split('\n').length > 3; // 短い本文は初めから全部見せる
+  const draw = () => {
+    const open = !long || openNotices.has(key);
+    // 閉じているときは空行を詰めて、少しでも中身が見えるようにする
+    body.replaceChildren(...linked((open ? notice.text : notice.text.replace(/\n+/g, '\n')) || '（本文はありません）'));
+    body.classList.toggle('short', !open);
+    files.hidden = !open || !notice.files.length;
+    fold.textContent = open ? '閉じる' : `本文をすべて読む${notice.files.length ? '（添付ファイルあり）' : ''}`;
+    fold.setAttribute('aria-expanded', String(open));
+  };
+  fold.hidden = !long;
+  fold.addEventListener('click', () => {
+    if (!openNotices.delete(key)) openNotices.add(key);
+    draw();
+    if (!openNotices.has(key) && box.getBoundingClientRect().top < 0) box.previousElementSibling.scrollIntoView();
+  });
+  draw();
+  box.append(el('div', 'meta', [notice.course, notice.sender].filter((x, i, all) => x && all.indexOf(x) === i).join('・')), body, files, fold);
+  return box;
+}
+
 async function renderNews() {
   const news = (await Store.get('news')) || [];
   const root = $('news');
@@ -603,10 +653,12 @@ async function renderNews() {
     const card = el('article', 'news');
     const d = new Date(n.at);
     card.append(el('time', '', `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]}) ${hm(d)}`));
-    for (const line of n.lines) {
+    n.lines.forEach((line, i) => {
       const head = line.match(/^【(.+)】$/);
       card.append(head ? el('h3', '', head[1]) : el('p', '', line.replace(/^・/, '')));
-    }
+      const notice = n.notices?.find((x) => x.n === i);
+      if (notice) card.append(noticeBody(`${n.at}/${i}`, notice));
+    });
     const folders = new Set();
     (n.saved || []).forEach((s, index) => {
       if (folders.has(s.folder)) return;
